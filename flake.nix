@@ -2,7 +2,7 @@
   description = "BackBone Extractor for CaDiCal";
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
-    cadical = {
+    meel-cadical = {
       url = "github:meelgroup/cadical/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
@@ -11,7 +11,7 @@
     {
       self,
       nixpkgs,
-      cadical,
+      meel-cadical,
     }:
     let
       inherit (nixpkgs) lib;
@@ -25,10 +25,10 @@
           stdenv,
           cmake,
           git,
-          cadical,
+          meel-cadical,
         }:
         stdenv.mkDerivation {
-          name = "cadiback";
+          name = "meel-cadiback";
           src = fs.toSource {
             root = ./.;
             fileset = fs.unions [
@@ -44,10 +44,10 @@
           };
 
           nativeBuildInputs = [ cmake git ];
-          buildInputs = [ cadical ];
+          buildInputs = [ meel-cadical ];
 
           cmakeFlags = [
-            "-Dcadical_DIR=${cadical}"
+            "-Dcadical_DIR=${meel-cadical}"
           ];
         };
 
@@ -56,13 +56,13 @@
       packages = forAllSystems (
         system:
         let
-          cadiback = nixpkgsFor.${system}.callPackage cadiback-package {
-            cadical = cadical.packages.${system}.cadical;
+          meel-cadiback = nixpkgsFor.${system}.callPackage cadiback-package {
+            meel-cadical = meel-cadical.packages.${system}.meel-cadical;
           };
         in
         {
-          inherit cadiback;
-          default = cadiback;
+          inherit meel-cadiback;
+          default = meel-cadiback;
         }
       );
     };
