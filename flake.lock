@@ -1,17 +1,17 @@
 {
   "nodes": {
-    "cadical": {
+    "meel-cadical": {
       "inputs": {
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1794644193,
-        "narHash": "sha256-chrxgtyToeKoWL+MfKkeyyjuHufSbrJivHSiLinOs0U=",
+        "lastModified": 1795561314,
+        "narHash": "sha256-SRnmd/zSVy/wRB6ddCZtpbeyjyCXHjnpWBbQhzhskac=",
         "owner": "meelgroup",
         "repo": "cadical",
-        "rev": "dd795586eed2285de5ee9dafa84ddeb85654a722",
+        "rev": "c3fa517de47e7089cd80b491397cd333b1938302",
         "type": "github"
       },
       "original": {
@@ -39,7 +39,7 @@
     },
     "root": {
       "inputs": {
-        "cadical": "cadical",
+        "meel-cadical": "meel-cadical",
         "nixpkgs": "nixpkgs"
       }
     }
