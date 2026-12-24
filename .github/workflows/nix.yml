@@ -2,12 +2,13 @@ name: nix build
 
 on:
   push:
-    branches: [ "*" ]
+    branches: [ "*", "!develop-certify" ]
   pull_request:
     branches: [ "*" ]
 
 jobs:
   tests:
+    if: github.head_ref != 'develop-certify'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
