@@ -10,13 +10,16 @@
 #include <algorithm>
 #include <numeric>
 #include <cinttypes>
+#include <memory>
 #include <set>
+#include <unordered_map>
 
 // Include the main 'CaDiCaL' API from 'cadical.hpp', but also some helper
 // code from its library (from the 'CaDiCaL' source code directory').
 
 #include "cadiback.h"
 #include "cadical.hpp"   // Main 'CaDiCaL' API.
+#include "tracer.hpp"
 #include "resources.hpp" // Get time and memory usage.
 #include "version.hpp"   // Print 'CaDiCaL' version too.
 
@@ -84,7 +87,92 @@ public:
   }
 };
 
+class ProofTracer : public CaDiCaL::Tracer {
+public:
+  ProofTracer (Proof &proof) : proof (proof) {}
+
+  void add_original_clause (int64_t id, bool, const std::vector<int> &cl,
+                            bool restored) override {
+    if (!restored)
+      proof.input (id, num_inputs++);
+    learnt (id, cl);
+  }
+  void add_derived_clause (int64_t id, bool, int witness,
+                           const std::vector<int> &cl,
+                           const std::vector<int64_t> &chain) override {
+    assert (!witness);
+    (void) witness;
+    proof.derived (id, cl, chain);
+    learnt (id, cl);
+  }
+  void add_assumption_clause (int64_t id, const std::vector<int> &cl,
+                              const std::vector<int64_t> &chain) override {
+    proof.derived (id, cl, chain);
+    if (cl.size () <= 2)
+      learnt (id, cl);
+  }
+  void delete_clause (int64_t, bool, const std::vector<int> &cl) override {
+    if (cl.size () != 2)
+      return;
+    const auto it = bins.find (key (cl[0], cl[1]));
+    if (it != bins.end () && --it->second.uses == 0)
+      bins.erase (it);
+  }
+  // Both binaries of an equivalence are weakened when they are derived. They
+  // are asked for at the end, so they are never forgotten.
+  void weaken_minus (int64_t id, const std::vector<int> &cl) override {
+    if (cl.size () == 2)
+      learnt (id, cl);
+  }
+
+  int64_t unit (int l) const {
+    const size_t at = ind (l);
+    return at < units.size () ? units[at] : 0;
+  }
+  int64_t bin (int a, int b) const {
+    if (a == b)
+      return unit (a);
+    const auto it = bins.find (key (a, b));
+    return it == bins.end () ? 0 : it->second.id;
+  }
+  int64_t empty = 0;
+
+private:
+  struct Bin {
+    int64_t id = 0;
+    int uses = 0;
+  };
+
+  static uint64_t key (int a, int b) {
+    const uint64_t x = ind (a), y = ind (b);
+    return x < y ? x << 32 | y : y << 32 | x;
+  }
+  void learnt (int64_t id, const std::vector<int> &cl) {
+    if (cl.empty ())
+      empty = id;
+    else if (cl.size () == 1) {
+      const size_t at = ind (cl[0]);
+      if (at >= units.size ())
+        units.resize (at + 1, 0);
+      if (!units[at])
+        units[at] = id;
+    } else if (cl.size () == 2) {
+      auto &b = bins[key (cl[0], cl[1])];
+      if (!b.id)
+        b.id = id;
+      b.uses++;
+    }
+  }
+
+  Proof &proof;
+  size_t num_inputs = 0;
+  std::vector<int64_t> units; // By literal.
+  std::unordered_map<uint64_t, Bin> bins;
+};
+
 class CadiBackInt {
+
+std::unique_ptr<ProofTracer> tracer; // If a proof is wanted.
 
 // Verbosity level: -1=quiet, 0=default, 1=verbose, INT_MAX=logging.
 int verbosity = 0;
@@ -571,6 +659,8 @@ int solve () {
     // res == 0: conflict limit hit
     limit_hit = true;
   }
+  if (tracer && res == 20)
+    solver->conclude (); // Derives the units of the failed query.
   double delta = stop_timer ();
   if (statistics.calls.total == 1)
     first_time = delta;
@@ -1171,7 +1261,9 @@ int doit (const std::vector<int>& cnf,
     std::vector<std::pair<int, int>>& ret_eqlits,
     int64_t _max_confl,
     bool* _limit_hit,
-    const std::string& _prefix) {
+    const std::string& _prefix,
+    Proof* proof = nullptr,
+    ProofIDs* ret_ids = nullptr) {
   verbosity = _verb-1;
   prefix = _prefix;
   max_confl = _max_confl;
@@ -1196,6 +1288,11 @@ int doit (const std::vector<int>& cnf,
   {
     std::lock_guard<std::mutex> lock (cadical_opts_mutex);
     for (const auto& [name, val] : cadical_opts) solver->set (name.c_str (), val);
+  }
+  if (proof) {
+    solver->set ("factor", 0); // Its new variables are not implied.
+    tracer = std::make_unique<ProofTracer> (*proof);
+    solver->connect_proof_tracer (tracer.get (), true);
   }
   if (verbosity < 0)
     solver->set ("quiet", 1);
@@ -1749,6 +1846,29 @@ int doit (const std::vector<int>& cnf,
     }
     ret_eqlits = solver->get_eqiv_lits();
   }
+  if (tracer) {
+    // Some of these are longer clauses, without the literals that are false:
+    // their negation fails by propagation, which derives the binary.
+    for (size_t i = 0; i + 2 < ret_red_cls.size (); i += 3) {
+      const int a = ret_red_cls[i], b = ret_red_cls[i + 1];
+      if (tracer->bin (a, b))
+        continue;
+      solver->assume (-a);
+      solver->assume (-b);
+      solver->limit ("conflicts", 100);
+      if (solver->solve () == 20)
+        solver->conclude ();
+    }
+    solver->disconnect_proof_tracer (tracer.get ());
+    for (const int l : backbones_found)
+      ret_ids->backbone.push_back (tracer->unit (l));
+    for (size_t i = 0; i + 2 < ret_red_cls.size (); i += 3)
+      ret_ids->red_cls.push_back (
+          tracer->bin (ret_red_cls[i], ret_red_cls[i + 1]));
+    for (const auto &[a, b] : ret_eqlits)
+      ret_ids->eqlits.emplace_back (tracer->bin (-a, b), tracer->bin (a, -b));
+    ret_ids->empty = tracer->empty;
+  }
   delete solver;
 
   line ();
@@ -1787,6 +1907,23 @@ int doit (const std::vector<int>& cnf,
   return doit (cnf, _verb, drop_cands,
       ret_backbone, ret_red_cls, ret_eqlits,
       max_confl, limit_hit, "c o ");
+}
+
+int doit (const std::vector<int>& cnf,
+    const int _verb,
+    std::vector<int>& drop_cands,
+    std::vector<int>& ret_backbone,
+    std::vector<int>& ret_red_cls,
+    std::vector<std::pair<int, int>>& ret_eqlits,
+    int64_t max_confl,
+    bool* limit_hit,
+    const std::string& prefix,
+    Proof& proof,
+    ProofIDs& ret_ids) {
+  CadiBackInt cb;
+  return cb.doit (cnf, _verb, drop_cands,
+      ret_backbone, ret_red_cls, ret_eqlits,
+      max_confl, limit_hit, prefix, &proof, &ret_ids);
 }
 
 bool set_cadical_option(const std::string& name, int val) {

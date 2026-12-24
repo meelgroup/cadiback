@@ -104,6 +104,17 @@ add_executable(cadiback-cli main.cpp)
 target_link_libraries(cadiback-cli PRIVATE cadiback)
 target_compile_features(cadiback-cli PRIVATE cxx_std_17)
 
+option(ENABLE_TESTING "Build the tests, for ctest" OFF)
+if(ENABLE_TESTING)
+    enable_testing()
+    add_executable(cadiback-proof-test test/proof.cpp)
+    target_link_libraries(cadiback-proof-test PRIVATE cadiback)
+    target_compile_features(cadiback-proof-test PRIVATE cxx_std_17)
+    foreach(seed 1 1001 2001 3001)
+        add_test(NAME proof_${seed} COMMAND cadiback-proof-test ${seed} 250)
+    endforeach()
+endif()
+
 # ---- Install / cmake package export ----
 include(GNUInstallDirs)
 install(TARGETS cadiback EXPORT cadibackTargets
