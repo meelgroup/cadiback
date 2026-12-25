@@ -29,8 +29,9 @@ jobs:
     - name: Build cadiback
       run: |
         cd cadiback
-        cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF
+        cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DENABLE_TESTING=ON
         cmake --build build -j8
+        ctest --test-dir build --output-on-failure
 
     - name: Determine artifact suffix
       id: suffix
