@@ -70,7 +70,7 @@ if(NOT TARGET cadical)
     else()
         FetchContent_Declare(cadical
             GIT_REPOSITORY https://github.com/meelgroup/cadical
-            GIT_TAG        master
+            GIT_TAG        rel-3.0.1-meel.2
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(cadical)
         message(STATUS "CaDiCaL: fetched from GitHub")
@@ -103,6 +103,17 @@ target_link_libraries(cadiback PUBLIC cadical)
 add_executable(cadiback-cli main.cpp)
 target_link_libraries(cadiback-cli PRIVATE cadiback)
 target_compile_features(cadiback-cli PRIVATE cxx_std_17)
+
+option(ENABLE_TESTING "Build the tests, for ctest" OFF)
+if(ENABLE_TESTING)
+    enable_testing()
+    add_executable(cadiback-proof-test test/proof.cpp)
+    target_link_libraries(cadiback-proof-test PRIVATE cadiback)
+    target_compile_features(cadiback-proof-test PRIVATE cxx_std_17)
+    foreach(seed 1 1001 2001 3001)
+        add_test(NAME proof_${seed} COMMAND cadiback-proof-test ${seed} 250)
+    endforeach()
+endif()
 
 # ---- Install / cmake package export ----
 include(GNUInstallDirs)
