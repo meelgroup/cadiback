@@ -105,7 +105,7 @@ target_link_libraries(cadiback-cli PRIVATE cadiback)
 target_compile_features(cadiback-cli PRIVATE cxx_std_17)
 
 option(ENABLE_TESTING "Build the tests, for ctest" OFF)
-if(ENABLE_TESTING)
+if(ENABLE_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
     add_executable(cadiback-proof-test test/proof.cpp)
     target_link_libraries(cadiback-proof-test PRIVATE cadiback)
